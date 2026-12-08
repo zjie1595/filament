@@ -1,0 +1,107 @@
+name: Maven Publish Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      abis:
+        description: 'Android ABIs to build and publish (e.g. arm64-v8a or armeabi-v7a,arm64-v8a,x86,x86_64)'
+        required: true
+        default: 'arm64-v8a'
+      auto_release:
+        description: 'Automatically close and release staging repository on Maven Central'
+        type: boolean
+        required: true
+        default: true
+      publish_to_central:
+        description: 'Upload artifacts to Maven Central (uncheck to only build AARs and publishToMavenLocal)'
+        type: boolean
+        required: true
+        default: true
+
+jobs:
+  build-and-publish:
+    name: Build & Publish Android AARs
+    runs-on: 'ubuntu-24.04'
+    steps:
+      - name: Verify Publishing Secrets
+        if: ${{ inputs.publish_to_central }}
+        env:
+          SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+          SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
+          MAVEN_SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
+          MAVEN_SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+        run: |
+          missing=0
+          for var in SONATYPE_USERNAME SONATYPE_PASSWORD MAVEN_SIGNING_KEY MAVEN_SIGNING_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub Secret: ${var}"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Please configure SONATYPE_USERNAME, SONATYPE_PASSWORD, MAVEN_SIGNING_KEY, and MAVEN_SIGNING_PASSWORD in Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - uses: ./.github/actions/linux-prereq
+
+      - name: Build Android Native Libraries and AARs
+        run: |
+          cd build/android && printf "y" | ./build.sh release "${{ inputs.abis }}"
+
+      - name: Free Intermediate Build Disk Space
+        run: |
+          rm -rf out/cmake-release out/*.tgz out/*.apk
+
+      - name: Upload AAR Artifacts Backup
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: filament-android-aars
+          path: out/*.aar
+
+      - name: Publish To Maven Local (Verification)
+        if: ${{ inputs.publish_to_central }}
+        env:
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.MAVEN_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+        run: |
+          cd android
+          ./gradlew \
+            :filament-android:publishReleasePublicationToMavenLocal \
+            :filamat-android:publishReleasePublicationToMavenLocal \
+            :gltfio-android:publishReleasePublicationToMavenLocal \
+            :filament-utils-android:publishReleasePublicationToMavenLocal \
+            -Pcom.google.android.filament.skip-samples \
+            -Pcom.google.android.filament.abis="${{ inputs.abis }}"
+          ls -la ~/.m2/repository/io/github/zjie1595/filament/*/*
+
+      - name: Publish To Maven Central
+        if: ${{ inputs.publish_to_central }}
+        env:
+          ORG_GRADLE_PROJECT_sonatypeUsername: ${{ secrets.SONATYPE_USERNAME }}
+          ORG_GRADLE_PROJECT_sonatypePassword: ${{ secrets.SONATYPE_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.MAVEN_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+        run: |
+          cd android
+          RELEASE_TASK=""
+          if [ "${{ inputs.auto_release }}" = "true" ]; then
+            RELEASE_TASK="closeAndReleaseSonatypeStagingRepository"
+          fi
+          ./gradlew \
+            :filament-android:publishToSonatype \
+            :filamat-android:publishToSonatype \
+            :gltfio-android:publishToSonatype \
+            :filament-utils-android:publishToSonatype \
+            ${RELEASE_TASK} \
+            -Pcom.google.android.filament.skip-samples \
+            -Pcom.google.android.filament.abis="${{ inputs.abis }}"

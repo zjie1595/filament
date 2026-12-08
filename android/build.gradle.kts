@@ -68,12 +68,10 @@ group = providers.gradleProperty("GROUP").get()
 version = providers.gradleProperty("VERSION_NAME").get()
 
 // See https://github.com/gradle-nexus/publish-plugin
-// Publish to https://oss.sonatype.org/ (not s01)
 nexusPublishing {
-    packageGroup.set("com.google.android")
+    packageGroup.set("io.github.zjie1595")
     repositories {
         sonatype {
-            stagingProfileId.set("9a75a224a4f17b")
             nexusUrl.set(uri("https://ossrh-staging-api.central.sonatype.com/service/local/"))
             snapshotRepositoryUrl.set(uri("https://central.sonatype.com/repository/maven-snapshots/"))
         }

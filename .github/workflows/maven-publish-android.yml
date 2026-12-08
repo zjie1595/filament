@@ -8,7 +8,7 @@ on:
         required: true
         default: 'arm64-v8a'
       auto_release:
-        description: 'Automatically close and release staging repository on Maven Central'
+        description: 'Automatically close and release staging repository on Maven Central (ignored for SNAPSHOT)'
         type: boolean
         required: true
         default: true
@@ -54,13 +54,40 @@ jobs:
 
       - uses: ./.github/actions/linux-prereq
 
+      - name: Setup ccache
+        id: ccache
+        uses: ./.github/actions/ccache
+        with:
+          config: android-arm64-release
+
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Build Android Native Libraries and AARs
         run: |
           cd build/android && printf "y" | ./build.sh release "${{ inputs.abis }}"
 
+      - uses: ./.github/actions/ccache-stats
+        with:
+          show-disk-usage: 'true'
+
       - name: Free Intermediate Build Disk Space
         run: |
           rm -rf out/cmake-release out/*.tgz out/*.apk
+
+      - name: Save ccache
+        if: steps.ccache.outputs.available == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.ccache.outputs.cache-path }}
+          key: ${{ steps.ccache.outputs.cache-key }}
 
       - name: Upload AAR Artifacts Backup
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -93,8 +120,9 @@ jobs:
           ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
         run: |
           cd android
+          VERSION_NAME=$(grep -E '^VERSION_NAME=' gradle.properties | cut -d'=' -f2- | tr -d '\r')
           RELEASE_TASK=""
-          if [ "${{ inputs.auto_release }}" = "true" ]; then
+          if [[ "${VERSION_NAME}" != *SNAPSHOT* ]] && [ "${{ inputs.auto_release }}" = "true" ]; then
             RELEASE_TASK="closeAndReleaseSonatypeStagingRepository"
           fi
           ./gradlew \

@@ -102,6 +102,10 @@ class FilamentLibraryPlugin : Plugin<Project> {
             android.defaultConfig {
                 minSdk = libs.findVersion("minSdk").get().requiredVersion.toInt()
 
+                aarMetadata {
+                    minCompileSdk = 33
+                }
+
                 externalNativeBuild {
                     cmake {
                         arguments.addAll(cmakeArgs)
@@ -124,9 +128,8 @@ class FilamentLibraryPlugin : Plugin<Project> {
             }
 
             android.compileOptions {
-                val jdkVersion = JavaVersion.toVersion(libs.findVersion("jdk").get().requiredVersion)
-                sourceCompatibility = jdkVersion
-                targetCompatibility = jdkVersion
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
             }
 
             android.publishing {
